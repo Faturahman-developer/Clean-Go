@@ -1,0 +1,519 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, viewport-fit=cover"
+    />
+    <title>CleanGo</title>
+    <meta name="theme-color" content="#0f5c46" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="CleanGo" />
+    <meta
+      name="apple-mobile-web-app-status-bar-style"
+      content="black-translucent"
+    />
+    <link rel="manifest" href="manifest.json" />
+    <link rel="icon" href="logo indriver.webp" />
+    <link rel="apple-touch-icon" href="icon.svg" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+      body {
+        font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+        background: #f4f6f2;
+        color: #14201b;
+        padding-top: env(safe-area-inset-top);
+      }
+      .num {
+        font-variant-numeric: tabular-nums;
+      }
+      .sheet {
+        animation: up 0.2s ease-out;
+      }
+      @keyframes up {
+        from {
+          transform: translateY(30px);
+          opacity: 0;
+        }
+      }
+      input,
+      select {
+        font-size: 16px;
+      }
+    </style>
+  </head>
+  <body class="min-h-screen pb-40">
+    <header class="bg-[#0f5c46] text-white px-4 pt-2 pb-16 rounded-b-3xl">
+      <div class="max-w-xl mx-auto flex items-center justify-center">
+        <img src="logo-indri2-nobg.png" alt="CleanGo" class="h-20 w-auto" />
+      </div>
+      <div class="max-w-xl mx-auto mt-1 flex gap-2" id="periods"></div>
+    </header>
+
+    <main class="max-w-xl mx-auto px-4 -mt-10 space-y-4">
+      <section class="bg-white rounded-2xl p-5 shadow-sm">
+        <p class="text-sm text-slate-500">Laba bersih operasional</p>
+        <p id="laba" class="num text-4xl font-extrabold mt-1"></p>
+        <p id="labaDet" class="text-xs text-slate-500 mt-2"></p>
+        <div class="mt-5 pt-4 border-t border-slate-100">
+          <div class="flex justify-between text-sm">
+            <span class="font-semibold">Balik modal perlengkapan</span
+            ><span id="roiPct" class="num font-bold"></span>
+          </div>
+          <div class="h-3 bg-slate-100 rounded-full mt-2 overflow-hidden">
+            <div
+              id="roiBar"
+              class="h-full bg-[#f5b83d] rounded-full transition-all"
+              style="width: 0"
+            ></div>
+          </div>
+          <p id="roiTxt" class="text-xs text-slate-500 mt-2"></p>
+        </div>
+      </section>
+
+      <section id="wallets" class="grid grid-cols-3 gap-2"></section>
+
+      <section>
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="font-bold">Riwayat</h2>
+          <select
+            id="filter"
+            class="bg-white rounded-xl px-3 py-2 text-sm font-semibold border border-slate-200"
+            onchange="
+              F = this.value;
+              render();
+            "
+          >
+            <option value="all">Semua</option>
+            <option value="narik">Narik</option>
+            <option value="topup">Top-Up</option>
+            <option value="bensin">Bensin</option>
+            <option value="perlengkapan">Perlengkapan</option>
+            <option value="pindah">Pindah saldo</option>
+          </select>
+        </div>
+        <div id="list" class="space-y-2"></div>
+      </section>
+    </main>
+
+    <nav
+      class="fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur border-t border-slate-200 px-4 pt-3"
+      style="padding-bottom: calc(0.75rem + env(safe-area-inset-bottom))"
+    >
+      <div class="max-w-xl mx-auto">
+        <button
+          onclick="openForm('narik')"
+          class="w-full py-4 rounded-2xl bg-[#0f5c46] text-white text-lg font-extrabold active:scale-[.98]"
+        >
+          + Catat Narik
+        </button>
+        <div class="grid grid-cols-2 gap-2 mt-2">
+          <button
+            onclick="openForm('modal')"
+            class="py-3 rounded-xl bg-slate-100 font-bold text-sm"
+          >
+            + Modal / Pengeluaran
+          </button>
+          <button
+            onclick="openForm('pindah')"
+            class="py-3 rounded-xl bg-slate-100 font-bold text-sm"
+          >
+            ⇄ Pindah Saldo
+          </button>
+        </div>
+      </div>
+    </nav>
+
+    <div
+      id="modal"
+      class="hidden fixed inset-0 z-50 bg-black/50 items-end justify-center"
+      onclick="if (event.target === this) closeM();"
+    >
+      <div
+        id="sheet"
+        class="sheet bg-white w-full max-w-xl rounded-t-3xl p-5 max-h-[92vh] overflow-y-auto"
+        style="padding-bottom: calc(1.25rem + env(safe-area-inset-bottom))"
+      ></div>
+    </div>
+    <script>
+      const KEY = "narik-data-v1",
+        RATE = 0.1199,
+        LOW = 15000;
+      const CAT = {
+        narik: ["Narik", "bg-green-100 text-green-800"],
+        topup: ["Top-Up", "bg-blue-100 text-blue-800"],
+        bensin: ["Bensin", "bg-orange-100 text-orange-800"],
+        perlengkapan: ["Perlengkapan", "bg-purple-100 text-purple-800"],
+        pindah: ["Pindah", "bg-slate-200 text-slate-700"],
+      };
+      const WN = {
+        app: "Saldo inDrive",
+        cash: "Uang Cash",
+        bank: "Saldo Bank",
+      };
+      let S = load(),
+        P = "hari",
+        F = "all";
+      function load() {
+        try {
+          return JSON.parse(localStorage.getItem(KEY)) || { tx: [] };
+        } catch (e) {
+          return { tx: [] };
+        }
+      }
+      function save() {
+        try {
+          localStorage.setItem(KEY, JSON.stringify(S));
+        } catch (e) {
+          alert(
+            "Gagal menyimpan data. Penyimpanan browser penuh atau diblokir.",
+          );
+        }
+      }
+      const rp = (n) =>
+        (n < 0 ? "-" : "") +
+        "Rp " +
+        Math.abs(Math.round(n)).toLocaleString("id-ID");
+      const $ = (id) => document.getElementById(id);
+      const esc = (s) =>
+        String(s || "").replace(
+          /[&<>"]/g,
+          (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c],
+        );
+      const uid = () =>
+        Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+
+      function balances() {
+        const b = { app: 0, cash: 0, bank: 0 };
+        S.tx.forEach((t) => {
+          if (t.type === "narik") {
+            b[t.wallet] += t.amount;
+            b.app -= t.fee;
+          } else if (t.type === "topup") {
+            b.app += t.amount;
+            b[t.wallet] -= t.amount;
+          } else if (t.type === "pindah") {
+            b[t.from] -= t.amount;
+            b[t.to] += t.amount;
+          } else b[t.wallet] -= t.amount;
+        });
+        return b;
+      }
+      function inPeriod(t) {
+        const d = new Date(t.ts),
+          n = new Date();
+        if (P === "hari") return d.toDateString() === n.toDateString();
+        if (P === "bulan")
+          return (
+            d.getMonth() === n.getMonth() && d.getFullYear() === n.getFullYear()
+          );
+        return true;
+      }
+      const net = (t) =>
+        t.type === "narik"
+          ? t.amount - t.fee
+          : t.type === "bensin"
+            ? -t.amount
+            : null;
+
+      function render() {
+        $("periods").innerHTML = [
+          ["hari", "Hari Ini"],
+          ["bulan", "Bulan Ini"],
+          ["semua", "Semua Waktu"],
+        ]
+          .map(
+            ([k, l]) =>
+              `<button onclick="P='${k}';render()" class="flex-1 py-2 rounded-xl text-sm font-bold ${P === k ? "bg-white text-[#0f5c46]" : "bg-white/15 text-white"}">${l}</button>`,
+          )
+          .join("");
+        const pt = S.tx.filter(inPeriod);
+        const sum = (ty, f) =>
+          pt.filter((t) => t.type === ty).reduce((a, t) => a + t[f], 0);
+        const gross = sum("narik", "amount"),
+          fee = sum("narik", "fee"),
+          bensin = sum("bensin", "amount"),
+          laba = gross - fee - bensin;
+        $("laba").textContent = rp(laba);
+        $("laba").className =
+          "num text-4xl font-extrabold mt-1 " +
+          (laba < 0 ? "text-red-600" : "");
+        $("labaDet").textContent =
+          `Order ${rp(gross)} − potongan ${rp(fee)} − bensin ${rp(bensin)}`;
+        const all = S.tx,
+          allLaba =
+            all
+              .filter((t) => t.type === "narik")
+              .reduce((a, t) => a + t.amount - t.fee, 0) -
+            all
+              .filter((t) => t.type === "bensin")
+              .reduce((a, t) => a + t.amount, 0);
+        const modal = all
+          .filter((t) => t.type === "perlengkapan")
+          .reduce((a, t) => a + t.amount, 0);
+        const pct = modal
+          ? Math.max(0, Math.min(100, (allLaba / modal) * 100))
+          : 0;
+        $("roiBar").style.width = pct + "%";
+        $("roiPct").textContent = modal ? Math.round(pct) + "%" : "–";
+        $("roiTxt").textContent = modal
+          ? allLaba >= modal
+            ? `Modal perlengkapan ${rp(modal)} sudah balik. Selamat!`
+            : `Modal perlengkapan ${rp(modal)} — tertutup ${Math.round(pct)}% dari laba (semua waktu). Kurang ${rp(modal - allLaba)}.`
+          : "Belum ada modal perlengkapan tercatat.";
+        const b = balances();
+        $("wallets").innerHTML = ["app", "cash", "bank"]
+          .map((k) => {
+            const warn = k === "app" && b.app < LOW,
+              bad = k === "app" && b.app <= 0;
+            const cls = bad
+              ? "bg-red-50 border-red-300"
+              : warn
+                ? "bg-yellow-50 border-yellow-300"
+                : "bg-white border-transparent";
+            return `<div class="rounded-2xl p-3 border-2 ${cls} shadow-sm"><p class="text-[11px] font-semibold text-slate-500 leading-tight">${WN[k]}</p><p class="num font-extrabold mt-1 text-[15px] ${b[k] < 0 ? "text-red-600" : ""}">${rp(b[k])}</p>${k === "app" && warn ? `<p class="text-[10px] font-bold ${bad ? "text-red-600" : "text-yellow-700"} mt-1">${bad ? "Habis! Top-up" : "Saldo menipis"}</p>` : ""}</div>`;
+          })
+          .join("");
+        const rows = S.tx
+          .filter((t) => F === "all" || t.type === F)
+          .sort((a, b) => b.ts.localeCompare(a.ts));
+        $("list").innerHTML = rows.length
+          ? rows.map(row).join("")
+          : `<div class="bg-white rounded-2xl p-8 text-center text-slate-500 text-sm">Belum ada transaksi.<br>Tekan <b>+ Catat Narik</b> untuk mulai.</div>`;
+      }
+      function row(t) {
+        const d = new Date(t.ts),
+          tgl =
+            d.toLocaleDateString("id-ID", { day: "numeric", month: "short" }) +
+            " · " +
+            d.toLocaleTimeString("id-ID", {
+              hour: "2-digit",
+              minute: "2-digit",
+            });
+        const n = net(t);
+        let meta =
+          t.type === "narik"
+            ? `${t.wallet === "cash" ? "Cash" : "Bank/QRIS"} · potongan ${rp(t.fee)}`
+            : t.type === "pindah"
+              ? `${WN[t.from]} → ${WN[t.to]}`
+              : `Dari ${WN[t.wallet]}`;
+        return `<div class="bg-white rounded-2xl p-3 shadow-sm flex gap-3 items-start">
+  <div class="flex-1 min-w-0">
+   <div class="flex items-center gap-2"><span class="text-[11px] font-bold px-2 py-0.5 rounded-full ${CAT[t.type][1]}">${t.type === "topup" ? "Top-Up" : CAT[t.type][0]}</span><span class="text-xs text-slate-400">${tgl}</span></div>
+   <p class="text-sm font-semibold mt-1 truncate">${esc(t.note) || '<span class="text-slate-400 font-normal">Tanpa keterangan</span>'}</p>
+   <p class="text-xs text-slate-500 mt-0.5">${meta}</p>
+  </div>
+  <div class="text-right shrink-0">
+   <p class="num font-extrabold">${rp(t.amount)}</p>
+   ${n !== null ? `<p class="num text-xs font-bold ${n < 0 ? "text-red-600" : "text-green-700"}">Laba ${rp(n)}</p>` : ""}
+   <button onclick="del('${t.id}')" class="text-xs text-red-500 font-semibold mt-1 py-1">Hapus</button>
+  </div></div>`;
+      }
+      function del(id) {
+        const t = S.tx.find((x) => x.id === id);
+        if (
+          !t ||
+          !confirm("Hapus transaksi ini? Saldo kantong akan dikembalikan.")
+        )
+          return;
+        S.tx = S.tx.filter((x) => x.id !== id);
+        save();
+        render();
+      }
+
+      /* ---------- Modal & forms ---------- */
+      function openM(h) {
+        $("sheet").innerHTML = h;
+        $("modal").classList.remove("hidden");
+        $("modal").classList.add("flex");
+      }
+      function closeM() {
+        $("modal").classList.add("hidden");
+        $("modal").classList.remove("flex");
+      }
+      const seg = (name, opts, sel) =>
+        `<div class="grid grid-cols-${opts.length} gap-2">${opts.map(([v, l]) => `<label><input type="radio" name="${name}" value="${v}" class="sr-only peer" ${v === sel ? "checked" : ""}><span class="block text-center py-3 rounded-xl border-2 border-slate-200 font-bold text-sm peer-checked:border-[#0f5c46] peer-checked:bg-[#0f5c46] peer-checked:text-white">${l}</span></label>`).join("")}</div>`;
+      const field = (l, h) =>
+        `<div class="mb-4"><label class="block text-sm font-semibold mb-1.5">${l}</label>${h}</div>`;
+      const inp =
+        "w-full rounded-xl border-2 border-slate-200 px-4 py-3 font-semibold focus:border-[#0f5c46] outline-none";
+      const head = (t) =>
+        `<div class="flex justify-between items-center mb-4"><h3 class="text-xl font-extrabold">${t}</h3><button type="button" onclick="closeM()" class="w-10 h-10 rounded-full bg-slate-100 font-bold">✕</button></div>`;
+      const val = (n) => parseInt(String(n).replace(/\D/g, "")) || 0;
+      const money = (id, ph) =>
+        `<input id="${id}" inputmode="numeric" autocomplete="off" placeholder="${ph || "0"}" class="${inp} num" oninput="fmt(this)">`;
+      function fmt(el) {
+        const v = val(el.value);
+        el.value = v ? v.toLocaleString("id-ID") : "";
+      }
+      const R = (n) => document.querySelector(`input[name=${n}]:checked`).value;
+      const btn = (l) =>
+        `<button class="w-full py-4 rounded-2xl bg-[#0f5c46] text-white text-lg font-extrabold mt-2">${l}</button>`;
+
+      function openForm(k) {
+        if (k === "narik") {
+          openM(`<form onsubmit="return sNarik(event)">${head("Catat Narik")}
+   ${field("Tarif orderan", money("f_amt", "mis. 25.000"))}
+   ${field("Potongan layanan (11,99%) — bisa diubah", money("f_fee"))}
+   <div id="prev" class="rounded-xl bg-slate-50 p-3 text-sm mb-4"></div>
+   ${field(
+     "Dibayar lewat",
+     seg(
+       "w",
+       [
+         ["cash", "Cash"],
+         ["bank", "Bank / QRIS"],
+       ],
+       "cash",
+     ),
+   )}
+   ${field("Keterangan / rute (opsional)", `<input id="f_note" class="${inp}" placeholder="mis. Dago → Buah Batu" maxlength="80">`)}
+   ${btn("Simpan")}</form>`);
+          let manual = false;
+          const a = $("f_amt"),
+            f = $("f_fee");
+          const upd = () => {
+            if (!manual) {
+              const x = Math.round(val(a.value) * RATE);
+              f.value = x ? x.toLocaleString("id-ID") : "";
+            }
+            const am = val(a.value),
+              fe = val(f.value),
+              sisa = balances().app - fe;
+            $("prev").innerHTML =
+              `<div class="flex justify-between"><span>Potongan</span><b class="num">${rp(fe)}</b></div><div class="flex justify-between"><span>Laba bersih order</span><b class="num text-green-700">${rp(am - fe)}</b></div><div class="flex justify-between"><span>Sisa saldo inDrive</span><b class="num ${sisa < 0 ? "text-red-600" : sisa < LOW ? "text-yellow-700" : ""}">${rp(sisa)}</b></div>`;
+          };
+          a.addEventListener("input", () => {
+            manual = false;
+            upd();
+          });
+          f.addEventListener("input", () => {
+            manual = true;
+            upd();
+          });
+          upd();
+          a.focus();
+        }
+        if (k === "modal") {
+          openM(`<form onsubmit="return sModal(event)">${head("Modal / Pengeluaran")}
+   ${field(
+     "Kategori",
+     seg(
+       "c",
+       [
+         ["topup", "Top-Up"],
+         ["bensin", "Bensin"],
+         ["perlengkapan", "Perlengkapan"],
+       ],
+       "topup",
+     ),
+   )}
+   <p id="hint" class="text-xs text-slate-500 -mt-2 mb-4"></p>
+   ${field("Nominal", money("f_amt", "mis. 50.000"))}
+   ${field(
+     "Sumber dana",
+     seg(
+       "w",
+       [
+         ["cash", "Cash"],
+         ["bank", "Bank"],
+       ],
+       "cash",
+     ),
+   )}
+   ${field("Keterangan (opsional)", `<input id="f_note" class="${inp}" placeholder="mis. Jas hujan" maxlength="80">`)}
+   ${btn("Simpan")}</form>`);
+          const H = {
+            topup: "Pindah uang ke saldo inDrive. Bukan pengeluaran hangus.",
+            bensin: "Biaya operasional, memotong laba.",
+            perlengkapan:
+              "Modal tetap, dihitung di progres balik modal, tidak memotong laba harian.",
+          };
+          const u = () => ($("hint").textContent = H[R("c")]);
+          document
+            .querySelectorAll("input[name=c]")
+            .forEach((e) => (e.onchange = u));
+          u();
+          $("f_amt").focus();
+        }
+        if (k === "pindah") {
+          openM(`<form onsubmit="return sPindah(event)">${head("Pindah Saldo")}
+   ${field(
+     "Arah",
+     seg(
+       "d",
+       [
+         ["cash>bank", "Cash → Bank"],
+         ["bank>cash", "Bank → Cash"],
+       ],
+       "cash>bank",
+     ),
+   )}
+   ${field("Nominal", money("f_amt"))}
+   ${field("Keterangan (opsional)", `<input id="f_note" class="${inp}" placeholder="mis. Setor tunai" maxlength="80">`)}
+   ${btn("Pindahkan")}</form>`);
+          $("f_amt").focus();
+        }
+      }
+      function add(t) {
+        S.tx.push({
+          id: uid(),
+          ts: new Date().toISOString(),
+          note: ($("f_note")?.value || "").trim(),
+          ...t,
+        });
+        save();
+        closeM();
+        render();
+      }
+      function sNarik(e) {
+        e.preventDefault();
+        const amount = val($("f_amt").value);
+        if (!amount) {
+          alert("Isi tarif orderan.");
+          return false;
+        }
+        add({
+          type: "narik",
+          amount,
+          fee: val($("f_fee").value),
+          wallet: R("w"),
+        });
+        return false;
+      }
+      function sModal(e) {
+        e.preventDefault();
+        const amount = val($("f_amt").value);
+        if (!amount) {
+          alert("Isi nominal.");
+          return false;
+        }
+        add({ type: R("c"), amount, wallet: R("w") });
+        return false;
+      }
+      function sPindah(e) {
+        e.preventDefault();
+        const amount = val($("f_amt").value);
+        if (!amount) {
+          alert("Isi nominal.");
+          return false;
+        }
+        const [from, to] = R("d").split(">");
+        add({ type: "pindah", amount, from, to });
+        return false;
+      }
+
+      render();
+      if ("serviceWorker" in navigator)
+        addEventListener("load", () =>
+          navigator.serviceWorker.register("sw.js").catch(() => {}),
+        );
+    </script>
+  </body>
+</html>
