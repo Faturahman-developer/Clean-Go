@@ -143,8 +143,9 @@
     </div>
     <script>
       const KEY = "narik-data-v1",
-        RATE = 0.1199,
-        LOW = 15000;
+        LOW = 15000,
+        DEF_FEE_RATE = 8,
+        DEF_PPN_RATE = 11;
       const CAT = {
         narik: ["Narik", "bg-green-100 text-green-800"],
         topup: ["Top-Up", "bg-blue-100 text-blue-800"],
@@ -176,10 +177,10 @@
           );
         }
       }
-      const rp = (n) =>
-        (n < 0 ? "-" : "") +
-        "Rp " +
-        Math.abs(Math.round(n)).toLocaleString("id-ID");
+      const rp = (n) => {
+        const v = Number(n) || 0;
+        return (v < 0 ? "-" : "") + "Rp " + Math.abs(v).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      };
       const $ = (id) => document.getElementById(id);
       const esc = (s) =>
         String(s || "").replace(
@@ -188,20 +189,97 @@
         );
       const uid = () =>
         Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+      const num = (v) => {
+        const n = parseFloat(String(v ?? "").replace(",", ".").replace(/[^0-9.\-]/g, ""));
+        return Number.isFinite(n) ? n : 0;
+      };
+      const pctStr = (n) => {
+        if (n === null || n === undefined || !Number.isFinite(n)) return "–";
+        return Number(n.toFixed(2)).toString().replace(".", ",") + "%";
+      };
+      const toCents = (n) => Math.round(((Number(n) || 0) + Number.EPSILON) * 100) / 100;
+      const parseMoney = (s) => {
+        let str = String(s ?? "").trim().replace(/[^\d.,-]/g, "");
+        if (!str) return 0;
+        const hasComma = str.includes(",");
+        const hasDot = str.includes(".");
+        if (hasComma && hasDot) {
+          // format ID: 12.200,00 (titik ribuan, koma desimal)
+          str = str.replace(/\./g, "").replace(",", ".");
+        } else if (hasComma) {
+          str = str.replace(",", ".");
+        } else if (hasDot) {
+          // jika titik diikuti 1-2 digit di akhir -> desimal, selain itu ribuan
+          str = /^\d{1,3}(\.\d{3})+$/.test(str) ? str.replace(/\./g, "") : str;
+        }
+        const n = parseFloat(str);
+        return Number.isFinite(n) ? n : 0;
+      };
+      const formatMoney = (n) => (Number(n) || 0).toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      function calcNarik(amount, feeRate, ppnRate) {
+        const amountN = toCents(amount);
+        const feeLayanan = toCents(amountN * (feeRate / 100));
+        const feePpn = toCents(feeLayanan * (ppnRate / 100));
+        const feeTotal = toCents(feeLayanan + feePpn);
+        const netAmount = toCents(amountN - feeTotal);
+        return { amount: amountN, feeRate, ppnRate, feeLayanan, feePpn, feeTotal, netAmount };
+      }
+      function getNarikCalc(t) {
+        if (t.type !== "narik") return null;
+        if (t.feeLayanan !== undefined && t.feePpn !== undefined) {
+          const amount = Number(t.amount) || 0;
+          const feeLayanan = Number(t.feeLayanan) || 0;
+          const feePpn = Number(t.feePpn) || 0;
+          const feeTotal = t.feeTotal !== undefined ? (Number(t.feeTotal) || 0) : toCents(feeLayanan + feePpn);
+          return {
+            amount,
+            feeRate: t.feeRate,
+            ppnRate: t.ppnRate,
+            feeLayanan,
+            feePpn,
+            feeTotal,
+            netAmount: toCents(amount - feeTotal),
+          };
+        }
+        const amount = Number(t.amount) || 0;
+        const feeTotal = Number(t.fee) || 0;
+        return {
+          amount,
+          feeRate: null,
+          ppnRate: null,
+          feeLayanan: null,
+          feePpn: null,
+          feeTotal,
+          netAmount: toCents(amount - feeTotal),
+          legacy: true,
+        };
+      }
+      function appBalanceAfter(txId) {
+        const sorted = [...S.tx].sort((a, b) => a.ts.localeCompare(b.ts) || a.id.localeCompare(b.id));
+        let b = 0;
+        for (const t of sorted) {
+          if (t.type === "narik") { b = toCents(b - (t.feeTotal !== undefined ? (Number(t.feeTotal) || 0) : (Number(t.fee) || 0))); }
+          else if (t.type === "topup") { b = toCents(b + (Number(t.amount) || 0)); }
+          if (t.id === txId) return b;
+        }
+        return b;
+      }
 
       function balances() {
         const b = { app: 0, cash: 0, bank: 0 };
         S.tx.forEach((t) => {
+          const amt = Number(t.amount) || 0;
+          const fee = t.feeTotal !== undefined ? (Number(t.feeTotal) || 0) : (Number(t.fee) || 0);
           if (t.type === "narik") {
-            b[t.wallet] += t.amount;
-            b.app -= t.fee;
+            b[t.wallet] = toCents(b[t.wallet] + amt);
+            b.app = toCents(b.app - fee);
           } else if (t.type === "topup") {
-            b.app += t.amount;
-            b[t.wallet] -= t.amount;
+            b.app = toCents(b.app + amt);
+            b[t.wallet] = toCents(b[t.wallet] - amt);
           } else if (t.type === "pindah") {
-            b[t.from] -= t.amount;
-            b[t.to] += t.amount;
-          } else b[t.wallet] -= t.amount;
+            b[t.from] = toCents(b[t.from] - amt);
+            b[t.to] = toCents(b[t.to] + amt);
+          } else b[t.wallet] = toCents(b[t.wallet] - amt);
         });
         return b;
       }
@@ -297,12 +375,35 @@
               minute: "2-digit",
             });
         const n = net(t);
+        if (t.type === "narik") {
+          const c = getNarikCalc(t);
+          const sisa = appBalanceAfter(t.id);
+          const feeLbl = c.legacy ? "Biaya Layanan" : `Biaya Layanan (${pctStr(c.feeRate)})`;
+          const ppnLbl = c.legacy ? "Potongan PPN" : `Potongan PPN (${pctStr(c.ppnRate)} dari biaya layanan)`;
+          const feeVal = c.feeLayanan !== null ? c.feeLayanan : c.feeTotal;
+          const ppnVal = c.feePpn !== null ? c.feePpn : null;
+          return `<div class="bg-white rounded-2xl p-3 shadow-sm">
+  <div class="flex items-start gap-3">
+   <div class="flex-1 min-w-0">
+    <div class="flex items-center gap-2 flex-wrap"><span class="text-[11px] font-bold px-2 py-0.5 rounded-full ${CAT[t.type][1]}">Narik</span><span class="text-xs text-slate-400">${tgl}</span><span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-600">${t.wallet === "cash" ? "Cash" : "Bank/QRIS"}</span></div>
+    <p class="text-sm font-semibold mt-1 truncate">${esc(t.note) || '<span class="text-slate-400 font-normal">Tanpa keterangan</span>'}</p>
+   </div>
+   <button onclick="del('${t.id}')" class="text-xs text-red-500 font-semibold py-1 shrink-0">Hapus</button>
+  </div>
+  <div class="mt-3 rounded-xl bg-slate-50 border border-slate-100 p-3 text-xs space-y-1.5">
+   <div class="flex justify-between gap-3"><span class="text-slate-500">Tarif Orderan</span><span class="num font-semibold text-slate-800">${rp(c.amount)}</span></div>
+   <div class="flex justify-between gap-3"><span class="text-slate-500">${feeLbl}</span><span class="num font-semibold text-slate-800">${rp(feeVal)}</span></div>
+   ${ppnVal !== null ? `<div class="flex justify-between gap-3"><span class="text-slate-500">${ppnLbl}</span><span class="num font-semibold text-slate-800">${rp(ppnVal)}</span></div>` : `<div class="flex justify-between gap-3"><span class="text-slate-500">${ppnLbl}</span><span class="num font-semibold text-slate-400">-</span></div>`}
+   <div class="flex justify-between gap-3 pt-1 border-t border-slate-200"><span class="text-slate-600 font-medium">Total Potongan</span><span class="num font-bold text-slate-800">${rp(c.feeTotal)}</span></div>
+   <div class="flex justify-between gap-3"><span class="text-slate-600 font-medium">Laba Bersih Orderan</span><span class="num font-bold ${c.netAmount < 0 ? "text-red-600" : "text-green-700"}">${rp(c.netAmount)}</span></div>
+   <div class="flex justify-between gap-3"><span class="text-slate-600 font-medium">Sisa Saldo inDrive</span><span class="num font-bold ${sisa < 0 ? "text-red-600" : sisa < LOW ? "text-yellow-700" : "text-[#0f5c46]"}">${rp(sisa)}</span></div>
+  </div>
+</div>`;
+        }
         let meta =
-          t.type === "narik"
-            ? `${t.wallet === "cash" ? "Cash" : "Bank/QRIS"} · potongan ${rp(t.fee)}`
-            : t.type === "pindah"
-              ? `${WN[t.from]} → ${WN[t.to]}`
-              : `Dari ${WN[t.wallet]}`;
+          t.type === "pindah"
+            ? `${WN[t.from]} → ${WN[t.to]}`
+            : `Dari ${WN[t.wallet]}`;
         return `<div class="bg-white rounded-2xl p-3 shadow-sm flex gap-3 items-start">
   <div class="flex-1 min-w-0">
    <div class="flex items-center gap-2"><span class="text-[11px] font-bold px-2 py-0.5 rounded-full ${CAT[t.type][1]}">${t.type === "topup" ? "Top-Up" : CAT[t.type][0]}</span><span class="text-xs text-slate-400">${tgl}</span></div>
@@ -345,12 +446,39 @@
         "w-full rounded-xl border-2 border-slate-200 px-4 py-3 font-semibold focus:border-[#0f5c46] outline-none";
       const head = (t) =>
         `<div class="flex justify-between items-center mb-4"><h3 class="text-xl font-extrabold">${t}</h3><button type="button" onclick="closeM()" class="w-10 h-10 rounded-full bg-slate-100 font-bold">✕</button></div>`;
-      const val = (n) => parseInt(String(n).replace(/\D/g, "")) || 0;
+      const val = (n) => toCents(parseMoney(n));
       const money = (id, ph) =>
-        `<input id="${id}" inputmode="numeric" autocomplete="off" placeholder="${ph || "0"}" class="${inp} num" oninput="fmt(this)">`;
+        `<input id="${id}" inputmode="numeric" autocomplete="off" placeholder="${ph || "0"}" class="${inp} num" oninput="fmt(this)" onblur="fmtBlur(this)">`;
       function fmt(el) {
-        const v = val(el.value);
-        el.value = v ? v.toLocaleString("id-ID") : "";
+        const raw = String(el.value || "");
+        const oldPos = el.selectionStart ?? raw.length;
+        const digitsBefore = raw.slice(0, oldPos).replace(/\./g, "").length;
+        // format ID: titik = ribuan (otomatis), koma = desimal (opsional/manual)
+        let cleaned = raw.replace(/[^\d,]/g, "");
+        const firstComma = cleaned.indexOf(",");
+        let intPart, decPart = null;
+        if (firstComma !== -1) {
+          intPart = cleaned.slice(0, firstComma).replace(/\D/g, "");
+          decPart = cleaned.slice(firstComma + 1).replace(/\D/g, "").slice(0, 2);
+        } else {
+          intPart = cleaned.replace(/\D/g, "");
+        }
+        intPart = intPart.replace(/^0+(?=\d)/, "");
+        if (!intPart && decPart === null) { el.value = ""; return; }
+        const intFmt = (intPart || "0").replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+        const next = decPart !== null ? (intFmt + "," + decPart) : intFmt;
+        el.value = next;
+        // pertahankan posisi kursor agar nyaman saat mengetik
+        let pos = 0, seen = 0;
+        while (pos < next.length && seen < digitsBefore) {
+          if (next[pos] !== ".") seen++;
+          pos++;
+        }
+        el.setSelectionRange(pos, pos);
+      }
+      function fmtBlur(el) {
+        const v = parseMoney(el.value);
+        el.value = v ? formatMoney(v) : "";
       }
       const R = (n) => document.querySelector(`input[name=${n}]:checked`).value;
       const btn = (l) =>
@@ -359,9 +487,20 @@
       function openForm(k) {
         if (k === "narik") {
           openM(`<form onsubmit="return sNarik(event)">${head("Catat Narik")}
-   ${field("Tarif orderan", money("f_amt", "mis. 25.000"))}
-   ${field("Potongan layanan (11,99%) — bisa diubah", money("f_fee"))}
-   <div id="prev" class="rounded-xl bg-slate-50 p-3 text-sm mb-4"></div>
+   ${field("Tarif orderan (Rp)", money("f_amt", "mis. 12.200"))}
+   <div class="grid grid-cols-2 gap-3 mb-4">
+    <div>
+     <label class="block text-sm font-semibold mb-1.5">Biaya Layanan (%)</label>
+     <input id="f_fee_rate" inputmode="decimal" autocomplete="off" value="${String(DEF_FEE_RATE).replace(".", ",")}" class="${inp} num" placeholder="8">
+     <p class="text-[11px] text-slate-400 mt-1">Default 8%, bisa diubah</p>
+    </div>
+    <div>
+     <label class="block text-sm font-semibold mb-1.5">PPN (%)</label>
+     <input id="f_ppn_rate" inputmode="decimal" autocomplete="off" value="${String(DEF_PPN_RATE).replace(".", ",")}" class="${inp} num" placeholder="11">
+     <p class="text-[11px] text-slate-400 mt-1">Dihitung dari biaya layanan</p>
+    </div>
+   </div>
+   <div id="prev" class="rounded-xl bg-slate-50 border border-slate-100 p-3 text-sm mb-4 space-y-1.5"></div>
    ${field(
      "Dibayar lewat",
      seg(
@@ -375,28 +514,25 @@
    )}
    ${field("Keterangan / rute (opsional)", `<input id="f_note" class="${inp}" placeholder="mis. Dago → Buah Batu" maxlength="80">`)}
    ${btn("Simpan")}</form>`);
-          let manual = false;
           const a = $("f_amt"),
-            f = $("f_fee");
+            fr = $("f_fee_rate"),
+            pr = $("f_ppn_rate");
           const upd = () => {
-            if (!manual) {
-              const x = Math.round(val(a.value) * RATE);
-              f.value = x ? x.toLocaleString("id-ID") : "";
-            }
-            const am = val(a.value),
-              fe = val(f.value),
-              sisa = balances().app - fe;
-            $("prev").innerHTML =
-              `<div class="flex justify-between"><span>Potongan</span><b class="num">${rp(fe)}</b></div><div class="flex justify-between"><span>Laba bersih order</span><b class="num text-green-700">${rp(am - fe)}</b></div><div class="flex justify-between"><span>Sisa saldo inDrive</span><b class="num ${sisa < 0 ? "text-red-600" : sisa < LOW ? "text-yellow-700" : ""}">${rp(sisa)}</b></div>`;
+            const amount = val(a.value);
+            const feeRate = fr.value.trim() === "" ? DEF_FEE_RATE : num(fr.value);
+            const ppnRate = pr.value.trim() === "" ? DEF_PPN_RATE : num(pr.value);
+            const c = calcNarik(amount, feeRate, ppnRate);
+            const sisa = toCents(balances().app - c.feeTotal);
+            $("prev").innerHTML = `
+              <p class="text-[11px] font-bold text-slate-500 uppercase tracking-wide mb-1">Rincian otomatis</p>
+              <div class="flex justify-between gap-3"><span class="text-slate-500">Tarif Orderan</span><b class="num text-slate-800">${rp(c.amount)}</b></div>
+              <div class="flex justify-between gap-3"><span class="text-slate-500">Biaya Layanan <span class="text-slate-400">(${pctStr(c.feeRate)})</span></span><b class="num text-slate-800">${rp(c.feeLayanan)}</b></div>
+              <div class="flex justify-between gap-3"><span class="text-slate-500">Potongan PPN <span class="text-slate-400">(${pctStr(c.ppnRate)} dari biaya layanan)</span></span><b class="num text-slate-800">${rp(c.feePpn)}</b></div>
+              <div class="flex justify-between gap-3 pt-1.5 border-t border-slate-200"><span class="text-slate-700 font-semibold">Total Potongan</span><b class="num text-slate-900">${rp(c.feeTotal)}</b></div>
+              <div class="flex justify-between gap-3"><span class="text-slate-700 font-semibold">Laba Bersih Orderan</span><b class="num ${c.netAmount < 0 ? "text-red-600" : "text-green-700"}">${rp(c.netAmount)}</b></div>
+              <div class="flex justify-between gap-3"><span class="text-slate-700 font-semibold">Sisa Saldo inDrive</span><b class="num ${sisa < 0 ? "text-red-600" : sisa < LOW ? "text-yellow-700" : "text-[#0f5c46]"}">${rp(sisa)}</b></div>`;
           };
-          a.addEventListener("input", () => {
-            manual = false;
-            upd();
-          });
-          f.addEventListener("input", () => {
-            manual = true;
-            upd();
-          });
+          [a, fr, pr].forEach((el) => el.addEventListener("input", upd));
           upd();
           a.focus();
         }
@@ -479,10 +615,24 @@
           alert("Isi tarif orderan.");
           return false;
         }
+        const feeRate = $("f_fee_rate").value.trim() === "" ? DEF_FEE_RATE : num($("f_fee_rate").value);
+        const ppnRate = $("f_ppn_rate").value.trim() === "" ? DEF_PPN_RATE : num($("f_ppn_rate").value);
+        if (feeRate < 0 || ppnRate < 0) {
+          alert("Persentase tidak boleh negatif.");
+          return false;
+        }
+        const c = calcNarik(amount, feeRate, ppnRate);
         add({
           type: "narik",
-          amount,
-          fee: val($("f_fee").value),
+          amount: c.amount,
+          fee: c.feeTotal,
+          feeTotal: c.feeTotal,
+          feeLayanan: c.feeLayanan,
+          feePpn: c.feePpn,
+          feeRate: c.feeRate,
+          ppnRate: c.ppnRate,
+          netAmount: c.netAmount,
+          appSaldoAfter: toCents(balances().app - c.feeTotal),
           wallet: R("w"),
         });
         return false;
