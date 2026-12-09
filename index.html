@@ -32,6 +32,7 @@
       }
       .num {
         font-variant-numeric: tabular-nums;
+        white-space: nowrap;
       }
       .sheet {
         animation: up 0.2s ease-out;
@@ -46,6 +47,8 @@
       select {
         font-size: 16px;
       }
+      .no-scrollbar::-webkit-scrollbar { display: none; }
+      .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
     </style>
   </head>
   <body class="min-h-screen pb-40">
@@ -58,13 +61,22 @@
 
     <main class="max-w-xl mx-auto px-4 -mt-10 space-y-4">
       <section class="bg-white rounded-2xl p-5 shadow-sm">
-        <p class="text-sm text-slate-500">Laba bersih operasional</p>
-        <p id="laba" class="num text-4xl font-extrabold mt-1"></p>
-        <p id="labaDet" class="text-xs text-slate-500 mt-2"></p>
+        <div class="flex items-start justify-between gap-3">
+          <div class="min-w-0 flex-1">
+            <p class="text-sm text-slate-500">Laba bersih operasional</p>
+            <p id="laba" class="num font-extrabold mt-1 tracking-tight leading-none" style="font-size:clamp(1.6rem,7.2vw,2.25rem)"></p>
+          </div>
+          <button id="labaDetBtn" type="button" onclick="toggleLabaDet()" aria-expanded="false" aria-controls="labaDetWrap" class="shrink-0 w-10 h-10 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center active:scale-95">
+            <svg id="labaDetIcon" xmlns="http://www.w3.org/2000/svg" class="w-5 h-5 transition-transform" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>
+          </button>
+        </div>
+        <div id="labaDetWrap" class="hidden mt-3">
+          <div id="labaDet" class="rounded-xl bg-slate-50 border border-slate-100 p-3 text-xs"></div>
+        </div>
         <div class="mt-5 pt-4 border-t border-slate-100">
-          <div class="flex justify-between text-sm">
+          <div class="flex justify-between text-sm gap-3">
             <span class="font-semibold">Balik modal perlengkapan</span
-            ><span id="roiPct" class="num font-bold"></span>
+            ><span id="roiPct" class="num font-bold shrink-0"></span>
           </div>
           <div class="h-3 bg-slate-100 rounded-full mt-2 overflow-hidden">
             <div
@@ -77,7 +89,7 @@
         </div>
       </section>
 
-      <section id="wallets" class="grid grid-cols-3 gap-2"></section>
+      <section id="wallets" class="grid grid-cols-3 gap-1.5 sm:gap-2"></section>
 
       <section>
         <div class="flex items-center justify-between mb-2">
@@ -92,10 +104,12 @@
           >
             <option value="all">Semua</option>
             <option value="narik">Narik</option>
+            <option value="saldo_awal">Saldo Awal</option>
             <option value="topup">Top-Up</option>
             <option value="bensin">Bensin</option>
             <option value="perlengkapan">Perlengkapan</option>
             <option value="pindah">Pindah saldo</option>
+            <option value="tarik">Tarik saldo</option>
           </select>
         </div>
         <div id="list" class="space-y-2"></div>
@@ -114,18 +128,18 @@
           + Catat Narik
         </button>
         <div class="grid grid-cols-2 gap-2 mt-2">
-          <button
-            onclick="openForm('modal')"
-            class="py-3 rounded-xl bg-slate-100 font-bold text-sm"
-          >
-            + Modal / Pengeluaran
-          </button>
-          <button
-            onclick="openForm('pindah')"
-            class="py-3 rounded-xl bg-slate-100 font-bold text-sm"
-          >
-            ⇄ Pindah Saldo
-          </button>
+        <button
+          onclick="openForm('modal')"
+          class="py-3 rounded-xl bg-slate-100 font-bold text-sm"
+        >
+          + Modal / Pengeluaran
+        </button>
+        <button
+          onclick="openForm('pindah')"
+          class="py-3 rounded-xl bg-slate-100 font-bold text-sm"
+        >
+          ⇄ Pindah / Tarik
+        </button>
         </div>
       </div>
     </nav>
@@ -151,7 +165,9 @@
         topup: ["Top-Up", "bg-blue-100 text-blue-800"],
         bensin: ["Bensin", "bg-orange-100 text-orange-800"],
         perlengkapan: ["Perlengkapan", "bg-purple-100 text-purple-800"],
+        saldo_awal: ["Saldo Awal", "bg-teal-100 text-teal-800"],
         pindah: ["Pindah", "bg-slate-200 text-slate-700"],
+        tarik: ["Tarik Saldo", "bg-rose-100 text-rose-800"],
       };
       const WN = {
         app: "Saldo inDrive",
@@ -160,7 +176,8 @@
       };
       let S = load(),
         P = "hari",
-        F = "all";
+        F = "all",
+        showLabaDet = false;
       function load() {
         try {
           return JSON.parse(localStorage.getItem(KEY)) || { tx: [] };
@@ -276,9 +293,13 @@
           } else if (t.type === "topup") {
             b.app = toCents(b.app + amt);
             b[t.wallet] = toCents(b[t.wallet] - amt);
+          } else if (t.type === "saldo_awal") {
+            b[t.wallet] = toCents((b[t.wallet] || 0) + amt);
           } else if (t.type === "pindah") {
             b[t.from] = toCents(b[t.from] - amt);
             b[t.to] = toCents(b[t.to] + amt);
+          } else if (t.type === "tarik") {
+            b[t.wallet] = toCents((b[t.wallet] || 0) - amt);
           } else b[t.wallet] = toCents(b[t.wallet] - amt);
         });
         return b;
@@ -300,6 +321,28 @@
             ? -t.amount
             : null;
 
+      function toggleLabaDet() {
+        showLabaDet = !showLabaDet;
+        const wrap = $("labaDetWrap");
+        const btn = $("labaDetBtn");
+        const icon = $("labaDetIcon");
+        if (wrap) wrap.classList.toggle("hidden", !showLabaDet);
+        if (btn) btn.setAttribute("aria-expanded", showLabaDet ? "true" : "false");
+        if (btn) btn.className = `shrink-0 w-10 h-10 rounded-xl flex items-center justify-center active:scale-95 ${showLabaDet ? "bg-[#0f5c46] text-white" : "bg-slate-100 text-slate-600"}`;
+        if (icon) icon.style.transform = showLabaDet ? "rotate(180deg)" : "";
+      }
+      function fitNums(scope) {
+        (scope || document).querySelectorAll("[data-fit]").forEach((el) => {
+          el.style.fontSize = "";
+          const min = parseFloat(el.dataset.fitMin || "10");
+          let size = parseFloat(getComputedStyle(el).fontSize);
+          while (el.scrollWidth > el.clientWidth && size > min) {
+            size -= 0.5;
+            el.style.fontSize = size + "px";
+          }
+        });
+      }
+
       function render() {
         $("periods").innerHTML = [
           ["hari", "Hari Ini"],
@@ -320,10 +363,21 @@
           laba = gross - fee - bensin;
         $("laba").textContent = rp(laba);
         $("laba").className =
-          "num text-4xl font-extrabold mt-1 " +
-          (laba < 0 ? "text-red-600" : "");
-        $("labaDet").textContent =
-          `Order ${rp(gross)} − potongan ${rp(fee)} − bensin ${rp(bensin)}`;
+          "num font-extrabold mt-1 tracking-tight leading-none " +
+          (laba < 0 ? "text-red-600" : "text-[#14201b]");
+        $("laba").style.fontSize = "clamp(1.6rem,7.2vw,2.25rem)";
+        $("laba").setAttribute("data-fit", "1");
+        $("laba").dataset.fitMin = "18";
+        $("labaDet").innerHTML =
+          `<div class="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1.5 items-baseline">
+            <span class="text-slate-500">Order</span><span class="num text-slate-700 font-semibold text-right">${rp(gross)}</span>
+            <span class="text-slate-500">Potongan</span><span class="num text-slate-700 font-semibold text-right">- ${rp(fee)}</span>
+            <span class="text-slate-500">Bensin</span><span class="num text-slate-700 font-semibold text-right">- ${rp(bensin)}</span>
+          </div>`;
+        $("labaDetWrap").classList.toggle("hidden", !showLabaDet);
+        $("labaDetBtn").setAttribute("aria-expanded", showLabaDet ? "true" : "false");
+        $("labaDetBtn").className = `shrink-0 w-10 h-10 rounded-xl flex items-center justify-center active:scale-95 ${showLabaDet ? "bg-[#0f5c46] text-white" : "bg-slate-100 text-slate-600"}`;
+        $("labaDetIcon").style.transform = showLabaDet ? "rotate(180deg)" : "";
         const all = S.tx,
           allLaba =
             all
@@ -355,7 +409,14 @@
               : warn
                 ? "bg-yellow-50 border-yellow-300"
                 : "bg-white border-transparent";
-            return `<div class="rounded-2xl p-3 border-2 ${cls} shadow-sm"><p class="text-[11px] font-semibold text-slate-500 leading-tight">${WN[k]}</p><p class="num font-extrabold mt-1 text-[15px] ${b[k] < 0 ? "text-red-600" : ""}">${rp(b[k])}</p>${k === "app" && warn ? `<p class="text-[10px] font-bold ${bad ? "text-red-600" : "text-yellow-700"} mt-1">${bad ? "Habis! Top-up" : "Saldo menipis"}</p>` : ""}</div>`;
+            const note = (k === "app" && warn)
+              ? `<p class="text-[10px] font-bold ${bad ? "text-red-600" : "text-yellow-700"} mt-1 leading-tight">${bad ? "Habis! Top-up" : "Saldo menipis"}</p>`
+              : (k !== "app" && b[k] < 0 ? `<p class="text-[10px] font-semibold text-amber-700 mt-1 leading-tight">Minus: saldo awal belum dicatat</p>` : "");
+            return `<div class="rounded-2xl p-3 border-2 ${cls} shadow-sm min-w-0 flex flex-col overflow-hidden">
+              <p class="text-[11px] font-semibold text-slate-500 leading-tight min-h-[2.2em]">${WN[k]}</p>
+              <p data-fit data-fit-min="10" class="num font-extrabold mt-1 text-[13px] sm:text-[15px] leading-tight tracking-tight block w-full ${b[k] < 0 ? "text-red-600" : "text-[#14201b]"}" style="font-size:clamp(10px,2.9vw,15px)">${rp(b[k])}</p>
+              ${note}
+            </div>`;
           })
           .join("");
         const rows = S.tx
@@ -364,6 +425,7 @@
         $("list").innerHTML = rows.length
           ? rows.map(row).join("")
           : `<div class="bg-white rounded-2xl p-8 text-center text-slate-500 text-sm">Belum ada transaksi.<br>Tekan <b>+ Catat Narik</b> untuk mulai.</div>`;
+        fitNums(document);
       }
       function row(t) {
         const d = new Date(t.ts),
@@ -403,16 +465,26 @@
         let meta =
           t.type === "pindah"
             ? `${WN[t.from]} → ${WN[t.to]}`
-            : `Dari ${WN[t.wallet]}`;
+            : t.type === "saldo_awal"
+              ? `Masuk ke ${WN[t.wallet]}`
+              : t.type === "topup"
+                ? `${WN[t.wallet]} → Saldo inDrive`
+                : t.type === "tarik"
+                  ? `${WN[t.wallet]} → Keluar (kebutuhan pribadi)`
+                  : `Dari ${WN[t.wallet]}`;
+        const amtCls = t.type === "saldo_awal" ? "text-[#0f5c46]" : (t.type === "topup" ? "text-blue-700" : (t.type === "tarik" ? "text-rose-700" : "text-[#14201b]"));
+        const sub = n !== null
+          ? `<p class="num text-xs font-bold ${n < 0 ? "text-red-600" : "text-green-700"}">Laba ${rp(n)}</p>`
+          : `<p class="text-[11px] text-slate-400 mt-0.5">${t.type === "topup" ? "Pindah dana" : t.type === "saldo_awal" ? "Modal masuk" : t.type === "tarik" ? "Dana keluar" : ""}</p>`;
         return `<div class="bg-white rounded-2xl p-3 shadow-sm flex gap-3 items-start">
   <div class="flex-1 min-w-0">
-   <div class="flex items-center gap-2"><span class="text-[11px] font-bold px-2 py-0.5 rounded-full ${CAT[t.type][1]}">${t.type === "topup" ? "Top-Up" : CAT[t.type][0]}</span><span class="text-xs text-slate-400">${tgl}</span></div>
+   <div class="flex items-center gap-2 flex-wrap"><span class="text-[11px] font-bold px-2 py-0.5 rounded-full ${CAT[t.type][1]}">${CAT[t.type][0]}</span><span class="text-xs text-slate-400">${tgl}</span></div>
    <p class="text-sm font-semibold mt-1 truncate">${esc(t.note) || '<span class="text-slate-400 font-normal">Tanpa keterangan</span>'}</p>
    <p class="text-xs text-slate-500 mt-0.5">${meta}</p>
   </div>
   <div class="text-right shrink-0">
-   <p class="num font-extrabold">${rp(t.amount)}</p>
-   ${n !== null ? `<p class="num text-xs font-bold ${n < 0 ? "text-red-600" : "text-green-700"}">Laba ${rp(n)}</p>` : ""}
+   <p class="num font-extrabold ${amtCls}">${rp(t.amount)}</p>
+   ${sub}
    <button onclick="del('${t.id}')" class="text-xs text-red-500 font-semibold mt-1 py-1">Hapus</button>
   </div></div>`;
       }
@@ -438,8 +510,19 @@
         $("modal").classList.add("hidden");
         $("modal").classList.remove("flex");
       }
-      const seg = (name, opts, sel) =>
-        `<div class="grid grid-cols-${opts.length} gap-2">${opts.map(([v, l]) => `<label><input type="radio" name="${name}" value="${v}" class="sr-only peer" ${v === sel ? "checked" : ""}><span class="block text-center py-3 rounded-xl border-2 border-slate-200 font-bold text-sm peer-checked:border-[#0f5c46] peer-checked:bg-[#0f5c46] peer-checked:text-white">${l}</span></label>`).join("")}</div>`;
+      const seg = (name, opts, sel, scrollable) => {
+        const useScroll = scrollable || opts.length > 3;
+        const wrapCls = useScroll
+          ? "flex gap-2 overflow-x-auto no-scrollbar pb-1 -mb-1 snap-x snap-mandatory"
+          : `grid grid-cols-${opts.length} gap-2`;
+        const itemCls = useScroll ? "min-w-[calc(50%-0.25rem)] shrink-0 snap-start sm:min-w-0 sm:flex-1" : "";
+        return `<div class="${wrapCls}">${opts
+          .map(
+            ([v, l]) =>
+              `<label class="${itemCls}"><input type="radio" name="${name}" value="${v}" class="sr-only peer" ${v === sel ? "checked" : ""}><span class="block text-center px-2 py-3 rounded-xl border-2 border-slate-200 font-bold text-[13px] leading-tight whitespace-nowrap peer-checked:border-[#0f5c46] peer-checked:bg-[#0f5c46] peer-checked:text-white">${l}</span></label>`,
+          )
+          .join("")}</div>`;
+      };
       const field = (l, h) =>
         `<div class="mb-4"><label class="block text-sm font-semibold mb-1.5">${l}</label>${h}</div>`;
       const inp =
@@ -448,7 +531,7 @@
         `<div class="flex justify-between items-center mb-4"><h3 class="text-xl font-extrabold">${t}</h3><button type="button" onclick="closeM()" class="w-10 h-10 rounded-full bg-slate-100 font-bold">✕</button></div>`;
       const val = (n) => toCents(parseMoney(n));
       const money = (id, ph) =>
-        `<input id="${id}" inputmode="numeric" autocomplete="off" placeholder="${ph || "0"}" class="${inp} num" oninput="fmt(this)" onblur="fmtBlur(this)">`;
+        `<input id="${id}" inputmode="decimal" autocomplete="off" placeholder="${ph || "0"}" class="${inp} num" oninput="fmt(this)" onblur="fmtBlur(this)">`;
       function fmt(el) {
         const raw = String(el.value || "");
         const oldPos = el.selectionStart ?? raw.length;
@@ -543,57 +626,105 @@
      seg(
        "c",
        [
+         ["saldo_awal", "Saldo Awal"],
          ["topup", "Top-Up"],
          ["bensin", "Bensin"],
          ["perlengkapan", "Perlengkapan"],
        ],
-       "topup",
+       "saldo_awal",
      ),
    )}
-   <p id="hint" class="text-xs text-slate-500 -mt-2 mb-4"></p>
+   <p id="hint" class="text-xs text-slate-500 -mt-2 mb-4 leading-relaxed"></p>
    ${field("Nominal", money("f_amt", "mis. 50.000"))}
    ${field(
-     "Sumber dana",
-     seg(
+     "Dompet / sumber dana",
+     `<div id="walletWrap">${seg(
        "w",
        [
          ["cash", "Cash"],
          ["bank", "Bank"],
+         ["app", "Saldo inDrive"],
        ],
        "cash",
-     ),
+       true,
+     )}</div>`,
    )}
-   ${field("Keterangan (opsional)", `<input id="f_note" class="${inp}" placeholder="mis. Jas hujan" maxlength="80">`)}
+   ${field("Keterangan (opsional)", `<input id="f_note" class="${inp}" placeholder="mis. Modal awal cash" maxlength="80">`)}
    ${btn("Simpan")}</form>`);
           const H = {
-            topup: "Pindah uang ke saldo inDrive. Bukan pengeluaran hangus.",
-            bensin: "Biaya operasional, memotong laba.",
-            perlengkapan:
-              "Modal tetap, dihitung di progres balik modal, tidak memotong laba harian.",
+            saldo_awal: "Catat saldo/modal awal yang sudah kamu pegang. Menambah saldo dompet (bukan pengeluaran, tidak memotong laba).",
+            topup: "Pindah dana dari Cash/Bank ke Saldo inDrive. Sumber berkurang, saldo inDrive bertambah (bukan pengeluaran). Hanya bisa jika saldo sumber cukup.",
+            bensin: "Biaya operasional, memotong laba. Mengurangi saldo dompet sumber. Hanya bisa jika saldo cukup.",
+            perlengkapan: "Modal tetap, dihitung di progres balik modal (tidak memotong laba harian). Mengurangi saldo dompet sumber. Hanya bisa jika saldo cukup.",
           };
-          const u = () => ($("hint").textContent = H[R("c")]);
-          document
-            .querySelectorAll("input[name=c]")
-            .forEach((e) => (e.onchange = u));
-          u();
+          const syncWallet = () => {
+            const c = R("c");
+            $("hint").textContent = H[c];
+            const appOpt = document.querySelector('input[name="w"][value="app"]')?.closest("label");
+            if (appOpt) appOpt.style.display = c === "saldo_awal" ? "" : "none";
+            if (c !== "saldo_awal" && R("w") === "app") {
+              const cash = document.querySelector('input[name="w"][value="cash"]');
+              if (cash) cash.checked = true;
+            }
+          };
+          document.querySelectorAll("input[name=c]").forEach((e) => (e.onchange = syncWallet));
+          syncWallet();
           $("f_amt").focus();
         }
         if (k === "pindah") {
-          openM(`<form onsubmit="return sPindah(event)">${head("Pindah Saldo")}
+          openM(`<form onsubmit="return sPindah(event)">${head("Pindah / Tarik Saldo")}
    ${field(
-     "Arah",
+     "Jenis",
      seg(
-       "d",
+       "m",
        [
-         ["cash>bank", "Cash → Bank"],
-         ["bank>cash", "Bank → Cash"],
+         ["pindah", "Pindah Saldo"],
+         ["tarik", "Tarik Saldo"],
        ],
-       "cash>bank",
+       "pindah",
      ),
    )}
-   ${field("Nominal", money("f_amt"))}
-   ${field("Keterangan (opsional)", `<input id="f_note" class="${inp}" placeholder="mis. Setor tunai" maxlength="80">`)}
-   ${btn("Pindahkan")}</form>`);
+   <p id="pindahHint" class="text-xs text-slate-500 -mt-2 mb-4 leading-relaxed"></p>
+   <div id="pindahArah">
+     ${field(
+       "Arah pindah",
+       seg(
+         "d",
+         [
+           ["cash>bank", "Cash → Bank"],
+           ["bank>cash", "Bank → Cash"],
+         ],
+         "cash>bank",
+       ),
+     )}
+   </div>
+   <div id="tarikDari" class="hidden">
+     ${field(
+       "Tarik dari",
+       seg(
+         "tw",
+         [
+           ["cash", "Uang Cash"],
+           ["bank", "Saldo Bank"],
+         ],
+         "cash",
+       ),
+     )}
+   </div>
+   ${field("Nominal", money("f_amt", "mis. 50.000"))}
+   ${field("Keterangan (opsional)", `<input id="f_note" class="${inp}" placeholder="mis. Setor tunai / kebutuhan pribadi" maxlength="80">`)}
+   ${btn("Simpan")}</form>`);
+          const sync = () => {
+            const mode = R("m");
+            const isTarik = mode === "tarik";
+            $("pindahArah").classList.toggle("hidden", isTarik);
+            $("tarikDari").classList.toggle("hidden", !isTarik);
+            $("pindahHint").textContent = isTarik
+              ? "Tarik dana keluar dari Cash/Saldo Bank untuk kebutuhan di luar aplikasi. Saldo dompet berkurang, tidak memotong laba operasional. Hanya bisa jika saldo cukup. (Saldo inDrive tidak bisa ditarik/dicairkan.)"
+              : "Pindahkan saldo antar dompet (Cash ↔ Bank) tanpa mengubah total uang. Hanya bisa jika saldo sumber cukup.";
+          };
+          document.querySelectorAll('input[name="m"]').forEach((e) => (e.onchange = sync));
+          sync();
           $("f_amt").focus();
         }
       }
@@ -644,7 +775,17 @@
           alert("Isi nominal.");
           return false;
         }
-        add({ type: R("c"), amount, wallet: R("w") });
+        const type = R("c");
+        const wallet = R("w");
+        if (type !== "saldo_awal") {
+          const b = balances();
+          const available = b[wallet] || 0;
+          if (available < amount) {
+            alert(`Saldo ${WN[wallet]} tidak cukup.\nTersedia: ${rp(available)}\nDibutuhkan: ${rp(amount)}\n\nTransaksi dibatalkan agar saldo tidak minus.`);
+            return false;
+          }
+        }
+        add({ type, amount, wallet });
         return false;
       }
       function sPindah(e) {
@@ -654,7 +795,24 @@
           alert("Isi nominal.");
           return false;
         }
+        const mode = R("m");
+        const b = balances();
+        if (mode === "tarik") {
+          const wallet = R("tw");
+          const available = b[wallet] || 0;
+          if (available < amount) {
+            alert(`Saldo ${WN[wallet]} tidak cukup untuk ditarik.\nTersedia: ${rp(available)}\nDibutuhkan: ${rp(amount)}\n\nTransaksi dibatalkan agar saldo tidak minus.`);
+            return false;
+          }
+          add({ type: "tarik", amount, wallet });
+          return false;
+        }
         const [from, to] = R("d").split(">");
+        const available = b[from] || 0;
+        if (available < amount) {
+          alert(`Saldo ${WN[from]} tidak cukup untuk dipindahkan.\nTersedia: ${rp(available)}\nDibutuhkan: ${rp(amount)}\n\nTransaksi dibatalkan agar saldo tidak minus.`);
+          return false;
+        }
         add({ type: "pindah", amount, from, to });
         return false;
       }
